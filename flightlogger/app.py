@@ -924,9 +924,11 @@ class MainWindow(QMainWindow):
 
     def _assistant_port(self) -> int:
         try:
-            return int(self.settings.get("claude_mcp_port", 8765))
+            from .assistant import DEFAULT_PORT
+            return int(self.settings.get("claude_mcp_port", DEFAULT_PORT))
         except (TypeError, ValueError):
-            return 8765
+            from .assistant import DEFAULT_PORT
+            return DEFAULT_PORT
 
     def _on_assistant_toggled(self, on: bool):
         self.settings.set("claude_mcp_enabled", bool(on))

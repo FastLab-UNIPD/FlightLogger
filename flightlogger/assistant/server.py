@@ -112,10 +112,11 @@ def _tool(fn):
 
 
 class AssistantServer:
-    def __init__(self, window, port: int = 8765, vehicle_store=None):
+    def __init__(self, window, port: int | None = None, vehicle_store=None):
         self.window = window
         self._vehicle_store = vehicle_store
-        self.port = int(port)
+        from . import DEFAULT_PORT
+        self.port = int(port if port is not None else DEFAULT_PORT)
         self._bridge: GuiBridge | None = None
         self._server = None
         self._thread: threading.Thread | None = None
@@ -144,7 +145,10 @@ class AssistantServer:
         try:
             probe.bind(("127.0.0.1", self.port))
         except OSError as e:
-            raise AssistantError(f"Port {self.port} is already in use ({e.strerror or e})") from e
+            raise AssistantError(
+                f"Port {self.port} is already used by another program ({e.strerror or e}). "
+                f"Close that program, or set another port with the settings key claude_mcp_port "
+                f"and register the new address in Claude Code.") from e
         finally:
             probe.close()
 

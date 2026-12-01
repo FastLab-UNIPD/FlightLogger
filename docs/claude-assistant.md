@@ -14,12 +14,12 @@ writes is its own memory of each drone (see "Drone memory").
 ## Turn it on
 
 1. In FlightLogger open **Tools > Claude assistant server**. It is off by default and the choice
-   is remembered. The server listens on `127.0.0.1:8765` only (change with the settings key
-   `claude_mcp_port`).
+   is remembered. The server listens on `127.0.0.1:18765` only (change with the settings key
+   `claude_mcp_port`). Port 8765 is avoided on purpose: Foxglove's ROS bridge uses it.
 2. **Tools > Copy Claude Code setup command**, then paste it in a terminal (once):
 
    ```
-   claude mcp add --scope user --transport http flightlogger http://127.0.0.1:8765/mcp
+   claude mcp add --scope user --transport http flightlogger http://127.0.0.1:18765/mcp
    ```
 3. In Claude Code run `/mcp` and check that `flightlogger` is connected.
 4. Open a log in FlightLogger. In Claude Code run the **Tuning review** prompt: MCP prompts
