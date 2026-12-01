@@ -17,6 +17,9 @@ dependencies = [
     "requests",
 ]
 
+[project.optional-dependencies]
+assistant = ["mcp>=2.3"]
+
 [project.scripts]
 flightlogger = "flightlogger.__main__:main"
 
@@ -31,4 +34,4 @@ version = {attr = "flightlogger.__version__"}
 include = ["flightlogger*"]
 
 [tool.setuptools.package-data]
-flightlogger = ["resources/*.svg", "resources/*.json.gz","log/*.md"]
+flightlogger = ["resources/*.svg", "resources/*.json.gz","log/*.md", "assistant/*.md"]

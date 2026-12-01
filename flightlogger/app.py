@@ -898,9 +898,70 @@ class MainWindow(QMainWindow):
         self._fill_window_menu()
         self._make_shortcuts_global()
 
+        self._build_tools_menu()
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction("&Update parameter definitions…", self.update_param_definitions)
         help_menu.addAction("&About FlightLogger", self.show_about)
+
+    # --- Claude assistant (local MCP server, one per app) ---
+    _assistant = None   # the single app-wide AssistantServer
+
+    def _build_tools_menu(self):
+        from . import assistant
+        m = self.menuBar().addMenu("&Tools")
+        self.assistant_act = QAction("Claude assistant server", self, checkable=True)
+        if assistant.available():
+            self.assistant_act.setToolTip("Lets Claude Code read this flight (read-only, local only)")
+            self.assistant_act.setChecked(bool(self.settings.get("claude_mcp_enabled", False)))
+            self.assistant_act.toggled.connect(self._on_assistant_toggled)
+            if self.assistant_act.isChecked():
+                QTimer.singleShot(0, lambda: self._on_assistant_toggled(True))
+        else:
+            self.assistant_act.setEnabled(False)
+            self.assistant_act.setToolTip("Install with: pip install 'flightlogger[assistant]'")
+        m.addAction(self.assistant_act)
+        m.addAction(QAction("Copy Claude Code setup command", self, triggered=self._copy_assistant_cmd))
+
+    def _assistant_port(self) -> int:
+        try:
+            return int(self.settings.get("claude_mcp_port", 8765))
+        except (TypeError, ValueError):
+            return 8765
+
+    def _on_assistant_toggled(self, on: bool):
+        self.settings.set("claude_mcp_enabled", bool(on))
+        cls = MainWindow
+        if not on:
+            if cls._assistant is not None and cls._assistant.window is self:
+                self._stop_assistant()
+                self.statusBar().showMessage("Claude assistant server stopped", 4000)
+            return
+        if cls._assistant is not None and cls._assistant.running:
+            return
+        try:
+            from .assistant.server import AssistantServer
+            srv = AssistantServer(self, self._assistant_port())
+            srv.start()
+        except Exception as e:
+            self.assistant_act.blockSignals(True)
+            self.assistant_act.setChecked(False)
+            self.assistant_act.blockSignals(False)
+            self.settings.set("claude_mcp_enabled", False)
+            QMessageBox.warning(self, "Claude assistant", f"The server could not be started:\n{e}")
+            return
+        cls._assistant = srv
+        self.statusBar().showMessage(f"Claude assistant server running at {srv.url}", 5000)
+
+    def _stop_assistant(self):
+        srv = MainWindow._assistant
+        if srv is not None and srv.window is self:
+            MainWindow._assistant = None
+            srv.stop()
+
+    def _copy_assistant_cmd(self):
+        cmd = f"claude mcp add --scope user --transport http flightlogger http://127.0.0.1:{self._assistant_port()}/mcp"
+        QGuiApplication.clipboard().setText(cmd)
+        self.statusBar().showMessage("Copied: " + cmd, 6000)
 
     def _make_shortcuts_global(self):
         """Ctrl+S & co. must work from every FlightLogger window: panels floating on their own
@@ -965,6 +1026,7 @@ class MainWindow(QMainWindow):
             ev.ignore()
             return
         self.clock.pause()
+        self._stop_assistant()
         self.video_panel.shutdown()
         super().closeEvent(ev)
 

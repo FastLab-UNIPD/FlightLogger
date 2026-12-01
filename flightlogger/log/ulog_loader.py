@@ -5,6 +5,7 @@ Signal keys have the form ``"<topic>:<instance>/<field>"``, e.g.
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -128,6 +129,7 @@ class FlightLog:
         self.t0_us = int(self.ulog.start_timestamp)
         self._ds = {(d.name, d.multi_id): d for d in self.ulog.data_list}
         self._cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        self._cache_lock = threading.RLock()  # GUI thread and the MCP server thread both call get()
         self.duration = self._robust_duration()
         self._graphs = None
         self._track = False
@@ -223,21 +225,22 @@ class FlightLog:
         """Return (t_seconds, values) as float64 arrays. Raises KeyError if missing."""
         k = SignalKey.parse(key) if isinstance(key, str) else key
         sk = str(k)
-        if sk in self._cache:
-            return self._cache[sk]
-        if not self.has(k.topic, k.instance):
-            raise KeyError(sk)
-        d = self._ds[(k.topic, k.instance)].data
-        if k.field in d:
-            y = d[k.field].astype(np.float64)
-        else:
-            der = DERIVED.get(k.topic)
-            if not der or k.field not in der[0]:
+        with self._cache_lock:
+            if sk in self._cache:
+                return self._cache[sk]
+            if not self.has(k.topic, k.instance):
                 raise KeyError(sk)
-            y = der[0][k.field](d)
-        res = (self.times(k.topic, k.instance), y)
-        self._cache[sk] = res
-        return res
+            d = self._ds[(k.topic, k.instance)].data
+            if k.field in d:
+                y = d[k.field].astype(np.float64)
+            else:
+                der = DERIVED.get(k.topic)
+                if not der or k.field not in der[0]:
+                    raise KeyError(sk)
+                y = der[0][k.field](d)
+            res = (self.times(k.topic, k.instance), y)
+            self._cache[sk] = res
+            return res
 
     # --- flight structure ---
     def mode_segments(self) -> list[ModeSegment]:
