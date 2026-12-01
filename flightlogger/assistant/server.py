@@ -1,6 +1,7 @@
 """Local MCP server (streamable HTTP on 127.0.0.1) that lets Claude Code read the open flight.
 
-All tools are read-only. Every tool first takes a snapshot on the GUI thread (via the bridge);
+The tools only read the flight; the one exception, save_vehicle_profile, writes the drone
+memory in FlightLogger's config folder. Every tool first takes a snapshot on the GUI thread (via the bridge);
 the numeric work then runs on the server's worker threads.
 """
 import asyncio
@@ -111,8 +112,9 @@ def _tool(fn):
 
 
 class AssistantServer:
-    def __init__(self, window, port: int = 8765):
+    def __init__(self, window, port: int = 8765, vehicle_store=None):
         self.window = window
+        self._vehicle_store = vehicle_store
         self.port = int(port)
         self._bridge: GuiBridge | None = None
         self._server = None
@@ -190,16 +192,92 @@ class AssistantServer:
 
     def _build(self, MCPServer):
         from mcp.server.mcpserver import Image
-        from . import analysis, frames
+        from . import analysis, frames, vehicles
 
         mcp = MCPServer(
             "flightlogger",
-            instructions="Read-only access to the PX4 flight log currently open in FlightLogger. "
-                         "Times are seconds from log start. Start with get_flight_overview.")
+            instructions="Read access to the PX4 flight log currently open in FlightLogger, plus a "
+                         "per-drone memory (get_vehicle_profile / save_vehicle_profile). "
+                         "Times are seconds from log start. Start with get_vehicle_profile, "
+                         "then get_flight_overview.")
         srv = self
 
         def tool(fn):
             return mcp.tool()(_tool(fn))
+
+        def store():
+            if srv._vehicle_store is None:
+                srv._vehicle_store = vehicles.VehicleStore()
+            return srv._vehicle_store
+
+        def _summary(p):
+            return {"name": p["name"], "slug": p["slug"], "hardware": p.get("hardware"),
+                    "airframe": p.get("airframe"), "last_updated": p.get("updated")}
+
+        @tool
+        def get_vehicle_profile() -> dict:
+            """Call this FIRST in every review. Recognises the vehicle of the open log (by the
+            flight controller's unique ID) and returns what FlightLogger remembers about it:
+            status "known", "unknown_board_similar_profiles" or "new"; for a known drone its
+            notes (setup, known issues, earlier tuning decisions), recent review history and the
+            tuning parameters that changed since the last review."""
+            s = srv._snap()
+            log = s["log"]
+            st = store()
+            ident = vehicles.identity(log)
+            prof, cands = st.match(ident)
+            out = {"identity": ident, "log_file": s["file"]}
+            if prof is not None:
+                cur = vehicles.tuning_params(log)
+                fw_then, fw_now = prof.get("firmware"), ident["firmware"]
+                out.update(
+                    status="known",
+                    profile={**_summary(prof), "firmware_at_last_review": fw_then},
+                    notes=st.notes(prof["slug"]),
+                    recent_history=prof.get("history", [])[-10:],
+                    params_changed_since_last_review={
+                        **vehicles.param_diff(prof, cur), "snapshot_log": prof.get("snapshot_log")},
+                    firmware_changed=fw_then != fw_now)
+            elif cands:
+                out.update(
+                    status="unknown_board_similar_profiles",
+                    candidates=[{**_summary(c), "notes_start": st.notes(c["slug"])[:300]}
+                                for c in cands],
+                    instruction="This board is not known, but profiles with the same hardware "
+                                "and airframe exist. Ask the pilot whether this is one of them "
+                                "(e.g. after a flight-controller swap). If yes, call "
+                                "save_vehicle_profile with link_to=<slug>; if it is a different "
+                                "drone, treat it as new.")
+            else:
+                out.update(
+                    status="new",
+                    instruction="No profile for this vehicle yet. Build notes from the overview "
+                                "and parameters, and ask the pilot once, briefly, for what the log "
+                                "cannot tell: frame size, props, motors, ESCs, battery, companion "
+                                "computer, sensors (LiDAR, optical flow, ...), payload. Then call "
+                                "save_vehicle_profile with a name and the notes.")
+            return _clean(out)
+
+        @tool
+        def save_vehicle_profile(notes: str | None = None, history_summary: str | None = None,
+                                 name: str | None = None, link_to: str | None = None) -> dict:
+            """Call at the END of a review, and whenever the pilot tells you something about the
+            setup. notes: REPLACES the whole notes text, so send the full updated notes (concise:
+            setup, known issues, tuning decisions and their outcome, open questions; max 8000
+            characters). history_summary: one line (max 300 characters) for this review: what
+            was found / changed. name: required for a new vehicle. link_to: slug of an existing
+            profile to add this board to (flight-controller swap). Also stores the current tuning
+            parameters as the baseline for the next review. Writes only into FlightLogger's
+            config folder."""
+            s = srv._snap()
+            log = s["log"]
+            st = store()
+            prof = st.save(vehicles.identity(log), s["file"], vehicles.tuning_params(log),
+                           notes=notes, name=name, history_summary=history_summary,
+                           link_to=link_to)
+            return _clean({"saved": _summary(prof), "firmware": prof.get("firmware"),
+                           "history_entries": len(prof.get("history", [])),
+                           "folder": str(st.folder(prof["slug"]))})
 
         @tool
         def get_flight_overview() -> dict:

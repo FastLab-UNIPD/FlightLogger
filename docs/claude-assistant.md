@@ -2,8 +2,8 @@
 
 FlightLogger can host a small local server that lets Claude Code read the flight you have open
 (overview, notes, tracking, spectra, actuators, vibration, parameters, plots, video frames) and
-give PX4 tuning advice. Everything is read-only: Claude cannot change your log, project or
-parameters.
+give PX4 tuning advice. Claude cannot change your log, project or parameters; the only thing it
+writes is its own memory of each drone (see "Drone memory").
 
 ## Install
 
@@ -31,6 +31,17 @@ You can add your own rules of thumb to `flightlogger/assistant/tuning_review.md`
 Claude should publish its review, such as a Notion database) go in
 `~/.config/flightlogger/tuning_review_local.md`: when that file exists, it is added to the end of
 the prompt.
+
+## Drone memory
+
+Claude remembers each drone. At the start of a review it asks FlightLogger which vehicle the
+log belongs to; the drone is recognised by the flight controller's unique ID. For each drone
+FlightLogger stores, in `~/.config/flightlogger/vehicles/<name>/`, a `notes.md` (setup, known
+issues, tuning decisions and their outcome) and a `profile.json` (identity, firmware, review
+history, a snapshot of the tuning parameters). Claude updates the notes at the end of a review
+and uses the snapshot to tell what changed since last time. You can edit `notes.md` by hand.
+If you swap the flight controller, Claude sees an unknown board with a similar profile, asks
+you, and links the new board to the existing drone.
 
 ## Models and cost
 

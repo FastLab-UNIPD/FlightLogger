@@ -911,7 +911,7 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu("&Tools")
         self.assistant_act = QAction("Claude assistant server", self, checkable=True)
         if assistant.available():
-            self.assistant_act.setToolTip("Lets Claude Code read this flight (read-only, local only)")
+            self.assistant_act.setToolTip("Lets Claude Code read this flight (local only; it can only change its own drone notes)")
             self.assistant_act.setChecked(bool(self.settings.get("claude_mcp_enabled", False)))
             self.assistant_act.toggled.connect(self._on_assistant_toggled)
             if self.assistant_act.isChecked():
