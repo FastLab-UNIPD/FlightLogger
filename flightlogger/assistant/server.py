@@ -16,6 +16,7 @@ from pathlib import Path
 from .bridge import GuiBridge
 
 _PROMPT_FILE = Path(__file__).with_name("tuning_review.md")
+LOCAL_PROMPT_NAME = "tuning_review_local.md"   # optional, in the config folder, never in git
 
 
 class AssistantError(RuntimeError):
@@ -334,6 +335,11 @@ class AssistantServer:
                     description="Review the open flight and suggest conservative PX4 tuning changes.")
         def tuning_review(focus: str = "") -> str:
             text = _PROMPT_FILE.read_text(encoding="utf-8")
+            # Personal additions (e.g. where to publish the review) stay out of the repo.
+            from ..project import config_dir
+            local = Path(config_dir()) / LOCAL_PROMPT_NAME
+            if local.is_file():
+                text += "\n\n" + local.read_text(encoding="utf-8").strip() + "\n"
             if focus.strip():
                 text += f"\n\n## Focus for this review\n\n{focus.strip()}\n"
             return text

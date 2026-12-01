@@ -27,7 +27,10 @@ parameters.
    for example "roll oscillation on landing". Or just ask a question in your own words.
 
 You can add your own rules of thumb to `flightlogger/assistant/tuning_review.md` under
-"## My rules".
+"## My rules". Personal instructions that should not go into the repository (for example where
+Claude should publish its review, such as a Notion database) go in
+`~/.config/flightlogger/tuning_review_local.md`: when that file exists, it is added to the end of
+the prompt.
 
 ## Models and cost
 
